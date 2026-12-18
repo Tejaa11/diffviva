@@ -1284,3 +1284,111 @@ button.skip {
     max-height: 205px;
   }
 }
+.retryOne {
+  margin-top: 16px;
+  width: 100%;
+  border-color: #524140;
+  color: #ffb2a2;
+  background: #2b2022;
+}
+.retryOne:hover {
+  background: #3b282d;
+}
+.retryForm textarea {
+  margin: 9px 0 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.retryForm .minor {
+  height: 49px;
+}
+.retryForm label {
+  color: var(--soft);
+  font-size: 13px;
+}
+.gain {
+  background: #1d1b29;
+  color: #ccc3ef;
+  border: 1px solid #39314f;
+  padding: 12px 18px;
+  border-radius: 12px;
+  margin-top: 14px;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.gain b {
+  font-weight: 600;
+  color: #e7e1ff;
+  margin: 0 3px;
+}
+.attempts > div {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 10px 0 0;
+}
+.attempts blockquote {
+  margin-bottom: 9px;
+}
+.progress {
+  margin-bottom: 22px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 23px 0;
+  gap: 0;
+  background: linear-gradient(110deg, #241c20, #181821 74%);
+}
+.progress > div {
+  padding: 0 25px;
+  border-left: 1px solid #ffffff12;
+}
+.progress > div:first-child {
+  border: 0;
+}
+.progress strong {
+  font-size: 28px;
+  letter-spacing: -1px;
+}
+.progress small {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.progress > div:last-child strong {
+  color: #74d6ad;
+}
+.recordStats {
+  margin-left: auto;
+}
+.recordStats + .status {
+  margin-left: 20px;
+}
+@media (max-width: 750px) {
+  .progress {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 20px;
+    padding: 16px 0;
+  }
+  .progress > div {
+    padding: 0 14px;
+  }
+  .progress strong {
+    font-size: 22px;
+  }
+  .progress small {
+    font-size: 12px;
+  }
+  .recordStats {
+    display: none;
+  }
+  .recordStats + .status {
+    margin-left: auto;
+  }
+}
+.answers .evidence {
+  margin: 16px 0;
+  background: #1d1d27;
+  border: 1px solid #303043;
+}
+.answers .evidence b {
+  color: #e6dcff;
+  font-variant-numeric: tabular-nums;
+}

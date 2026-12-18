@@ -7,3 +7,4 @@ dist/
 *.log
 .vercel
 mobile-test.html
+coverage/

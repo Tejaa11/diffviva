@@ -1,3 +1,4 @@
+import { gradeCheckout } from "./rubric.js";
 import { z } from "zod";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkout } from "../src/samples.js";
@@ -13,6 +14,13 @@ const assessment = z.object({
   reason: word.max(750),
   quote: z.string().max(1500),
   revision: word.max(430),
+  evidence: z
+    .object({
+      method: z.enum(["exact", "semantic", "contrast", "hybrid"]),
+      match: z.number().min(-1).max(1).optional(),
+      alternative: z.number().min(-1).max(1).optional(),
+    })
+    .optional(),
 });
 const turn = question.extend({
   answer: z.string().max(1500),
@@ -32,6 +40,7 @@ export const input = z
     skipped: z.boolean().default(false),
     hint: z.boolean().default(false),
     practice: z.boolean().default(false),
+    recheck: z.boolean().default(false),
   })
   .refine(
     (s) =>
@@ -67,7 +76,7 @@ export function validate(raw, s) {
         throw Error("Unverifiable answer evidence");
     }
   }
-  if (!s.q || s.turns.length + 1 < s.count) {
+  if (!s.q || (!s.recheck && s.turns.length + 1 < s.count)) {
     next = question.parse(raw.next);
     if (!checkRange(next, lines)) throw Error("Invalid source reference");
   }
@@ -186,9 +195,6 @@ export function practice(s) {
   if (!s.q) return { next: opening, review: null, engine: "Guided practice" };
   const a = s.answer.toLowerCase();
   const has = (n) => new RegExp("\\b" + n + "\\b").test(a);
-  const free = has(0) || /free|zero|no (fee|charge)/.test(a);
-  const eq = /equal|inclusive|includes?|counts|>=|exact/.test(a);
-  const both = /both.*(free|zero|\b0\b)|same fee/.test(a);
   const i = s.turns.length;
   let review, next;
   const rate = (ok, partial, reason, revision) => ({
@@ -198,20 +204,20 @@ export function practice(s) {
     quote: s.answer,
   });
   if (i === 0) {
-    const correct =
-      free && has(40) && !both && !/old.{0,15}(free|zero|\b0\b)/.test(a);
+    const grade = gradeCheckout("fee", a);
+    const correct = grade === "strong";
     review = rate(
-      correct && eq,
-      correct || (!both && has(40)),
-      correct && eq
+      correct,
+      grade === "partial",
+      correct
         ? "You identified both fees and the equality case."
-        : correct
-          ? "You identified the two fees. Explain what changed in the condition."
-          : "Trace each comparison with the same subtotal first.",
+        : grade === "partial"
+          ? "Explain why the comparison changes at exactly 500."
+          : "Trace each comparison separately.",
       "Test two values on either side of the threshold.",
     );
     next =
-      correct && eq && !s.skipped
+      correct && !s.skipped
         ? q(
             "Give three whole-rupee subtotals just below, at and above the threshold and list their new fees in order.",
             "Start one rupee below 500.",
@@ -222,12 +228,10 @@ export function practice(s) {
           );
   } else if (i === 1) {
     const tests = s.q.text.startsWith("Give three");
-    const ok = tests
-      ? has(499) && has(500) && has(501) && has(40) && free
-      : eq && free;
+    const grade = gradeCheckout(tests ? "boundary" : "equality", a);
     review = rate(
-      ok,
-      tests ? has(499) || has(501) : eq || free,
+      grade === "strong",
+      grade === "partial",
       tests
         ? "For ₹499, ₹500 and ₹501 the fees are ₹40, ₹0 and ₹0."
         : "The >= operator includes equality. The new fee is ₹0 at ₹500.",

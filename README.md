@@ -2,7 +2,7 @@
 
 **Can you explain the code you ship?** Practice a viva using your own code, answer questions about specific lines, and revisit the reasoning behind each answer.
 
-[Try DiffViva](https://diffviva-tejaa11.vercel.app) · [Startup research](docs/startup-research.md) · [Interview design](docs/interview-design.md) · [Research report](docs/DiffViva-research.pdf)
+[Try DiffViva](https://diffviva-tejaa11.vercel.app) · [Startup research](docs/startup-research.md) · [Try three demos](docs/interview-design.md) · [Technical viva guide](docs/viva-guide.md) · [Research report](docs/DiffViva-research.pdf)
 
 ![DiffViva editor with checkout.js and interview preferences](docs/workspace.jpg)
 
@@ -14,7 +14,10 @@ A student can demonstrate a working feature and still struggle to predict what a
 
 1. Leave **checkout.js** and **College viva** selected, choose **3**, then start.
 2. Compare the old and new delivery fees at exactly ₹500. An answer that misses equality leads to an operator question. A correct explanation leads to boundary tests.
-3. Check the highlighted lines, try a hint or skip, then review the map. Use **History** to return to a session or delete it. **Save report** downloads a text copy with the code snapshot.
+3. Finish the interview and select an answer. Expand **How this was checked** to see which evidence affected the rating.
+4. Choose **Retry this question**. Compare the original answer with the new one. **Save report** downloads a text copy that includes the code and the retries. **History** shows progress and lets you return to a session or delete it.
+
+For the full semantic comparison, choose **Load sample → search.py**. For a fresh example, [paste a three-line discount function](docs/interview-design.md#2-try-an-unfamiliar-function) and change the threshold yourself.
 
 ![Line-specific interview with a follow-up and feedback](docs/interview.jpg)
 
@@ -37,11 +40,15 @@ DiffViva adapts the idea of keeping analysis close to the changed lines. The lea
 
 ### How an answer changes the next question
 
-The server encodes the answer and two reference explanations, mean-pools the non-padding token vectors, normalises them, then compares them using cosine similarity. It uses the closer reference as a signal of conceptual overlap. For general questions, thresholds of 0.28 and 0.53 separate weak, partial and stronger matches, with additional checks for detail and relevant identifiers. These are design choices, not calibrated probabilities.
+The server selects a question from the code and interview mode. It masks comments and quoted strings before looking for patterns. For a comparison like `points >= 80`, a correct explanation can lead to a question about changing `>=` to `>`. A mistake can lead to a trace at 79, 80 and 81.
 
-Numbers and comparisons need separate checks because “40” and “0” can appear in very similar sentences. The checkout example checks amounts and equality explicitly. For some pasted expressions, the server derives a concrete input and answer without running the student's code. A weak answer can trigger a targeted follow-up. The map shows the most recent assessed result per line. The answer list preserves earlier attempts, hints and skips.
+- **Explanations** · MiniLM encodes an answer and two reference explanations. For binary search and cache questions it also encodes a common misconception. The report exposes the similarities. The model helps recognise paraphrases, while targeted checks look for key details.
+- **Predictions** · Rules check results such as the fees at a threshold or the truth values of three comparisons. Some questions combine the numeric check and MiniLM. Direct rule checks skip inference.
+- **Progress** · The map shows the most recent assessed result per line. An individual retry updates the count without adding a question or overwriting the first answer. Skips count as unassessed.
 
-![Interview report and highlighted Code Ownership Map](docs/report.jpg)
+![Python retry showing both answers and the change from two to three strong answers](docs/retry.jpg)
+
+See [how the scoring works](docs/viva-guide.md), including a real case where the model favoured an incorrect explanation. More screenshots show the [report](docs/report.jpg) and [mobile workspace](docs/mobile.jpg).
 
 ## Run locally
 
@@ -58,16 +65,25 @@ Open the URL printed by Vite. The development server maps the same API handlers 
 
 ```sh
 npm test
+npm run evaluate
 npm run build
 npm run preview
 ```
 
-The tests cover the fee change, answer-dependent routing, skipped answers, out-of-range citations, fabricated quotes, parsing a diff, a real MiniLM assessment, eight-question sessions and new arithmetic examples. To deploy, import the repository in Vercel with the included configuration. Serve the full project because static-only hosting omits the API functions.
+Run `node scripts/smoke.mjs` in a second terminal while preview is on port 4173. An optional URL argument selects a different preview or deployment.
+
+| Check | What it verifies |
+| --- | --- |
+| `npm test` | 20 automated tests covering routing, validation, diffs, syntax filtering, thresholds, model output, skips and retries |
+| `npm run evaluate` | 20 authored regression examples across four code samples. Prints expected and actual ratings plus available cosine similarities. |
+| `node scripts/smoke.mjs https://diffviva-tejaa11.vercel.app` | Fetches the published bundle and submits fictional JavaScript and Python interviews, including a retry and an invalid input. |
+
+To deploy, import the repository in Vercel with the included configuration. Serve the full project because static-only hosting omits the API functions.
 
 ## Scope and limitations
 
 - Use public or fictional code only. The browser sends code and answers to the API. The application does not execute submitted code or use a shared history database. Clearing site data deletes local sessions. Changing browsers or devices does not carry them over.
-- The default engine combines a pretrained semantic model with authored question patterns. It does not generate unrestricted text. The checkout exercise has the most specific rubric. Unrecognised constructs receive broader reflection prompts. An optional gateway adapter is disabled in the public configuration.
+- The default engine combines a pretrained semantic model with authored question patterns. It does not generate unrestricted text. Questions about checkout, binary search, Map ordering and simple numeric expressions have specific rubrics. Unrecognised constructs receive broader reflection prompts. An optional gateway adapter is disabled in the public configuration.
 - The separate **Guided practice** option in the guest menu uses a fixed rule set without model inference.
 - Semantic similarity can miss negation or reward a plausible but incorrect explanation. The assessment is a practice aid. It cannot verify authorship or grade a student reliably.
 - Limit snippets to 12,000 characters. Public PR imports are limited to small diffs and depend on GitHub's unauthenticated rate limits.

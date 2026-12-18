@@ -1,53 +1,62 @@
-# DiffViva | Interview design and acceptance tests
+# DiffViva · Three demonstrations
 
-These design targets guide testing. The deployed version uses a local semantic model on the server. It rates individual answers, and the map shows the latest assessment of each line. A follow-up can therefore update the map while the first attempt stays visible in the answer list.
+[Open the live app](https://diffviva-tejaa11.vercel.app) · [Technical guide](viva-guide.md) · [Startup research](startup-research.md)
 
-## Fixture for the demo
+Use **College viva** and **3 questions** for each example. The examples use fictional inputs. No login or API key is needed.
 
-An online shop offers free delivery on orders of ₹500 or more. Amounts are whole rupees. This short fixture places the comparison on line 2. In the full checkout.js sample the comparison is on line 3 because of a header comment. The earlier implementation used `total > 500`. The current file is `shipping.js`.
+## 1. Change one character in checkout
+
+The store promises free delivery at ₹500 and above. Line 3 of **checkout.js** uses `total >= 500`. The earlier version used `total > 500`.
+
+| Subtotal | Earlier fee | Current fee | Why |
+| --- | ---: | ---: | --- |
+| ₹499 | ₹40 | ₹40 | Below the threshold |
+| ₹500 | ₹40 | ₹0 | Only the current version accepts equality |
+| ₹501 | ₹0 | ₹0 | Both versions qualify |
+
+Try the same opening question in separate interviews to see how the follow-up changes.
+
+| Answer | Rating | Next task |
+| --- | --- | --- |
+| Both give free delivery. | Needs revision | Identify the inclusive operator and the current fee. |
+| The fee changed from 40 to 0. | Partial | Explain why the result changes at the threshold. |
+| Old fee 40, new fee 0 because the new rule counts exactly 500 too. | Strong | Test below, at and above the threshold. |
+
+This opening question uses rules. To see the model in action, try the Python interview below.
+
+## 2. Try an unfamiliar function
+
+Replace the editor contents with this JavaScript.
 
 ```js
-function deliveryFee(total) {
-  return total >= 500 ? 0 : 40
+function discount(points) {
+  return points >= 80 ? 10 : 0;
 }
 ```
 
-**Opening question** · On line 2, what fee does each version charge for an order worth exactly ₹500? Explain why.
+The interviewer targets line 2 and asks about the comparison itself. The Boolean result and the discount amount are different quantities.
 
-**Answer key** · The old expression excludes ₹500 and charges ₹40. The new expression includes ₹500 and charges ₹0. Both charge ₹40 at ₹499 and ₹0 at ₹501.
+- **True, 80 is equal to 80 and >= is inclusive.** The follow-up asks which input distinguishes `>=` from `>`. At 80 the first comparison passes and the second fails.
+- **False because equality is excluded.** The next question asks for results at 79, 80 and 81. The expected sequence is false, true, true.
+- **Change 80 to 120 and start again.** The boundary moves with the code. A check at 80 can no longer distinguish the two operators. The correct test input is now 120.
 
-## How the interviewer should adapt
+Technical interview starts with the three-value trace. Deep code review starts with the operator change. These probes support simple integer comparisons.
 
-| Student response | What the response demonstrates | Follow-up |
+## 3. Watch a misconception turn into a corrected explanation
+
+Choose **Load sample → search.py**. The first question targets the loop on line 3.
+
+| Step | Example answer | What to verify |
 | --- | --- | --- |
-| “Both give free delivery.” | Misses the equality case | “Which of the two comparisons is true when the operands are equal?” |
-| “It changed from ₹40 to ₹0.” | Correct prediction, missing reason | “Which character changed the result and why?” |
-| “It was ₹40 and now it is ₹0 because the new operator includes equality.” | Correct prediction and reason | “Choose inputs just below, at and above the threshold. What fees should each produce?” |
-| “I don't know.” | No prediction yet | “First, is 500 greater than 500?” Offer a retry and flag a hint if used. |
+| 1 | The interval is empty when equal. Both comparisons produce the same result. | Needs revision. The interviewer asks for a one-element trace. |
+| 2 | For [8] and target 8 the two bounds meet at zero. The only element remains to check. A strict comparison would miss this last candidate. | Strong. The next question moves to floor division on line 4. |
+| 3 | The sum is 7 and integer floor division rounds down to 3. | The report contains two strong answers out of three. |
+| Retry question 1 | When the bounds meet one element remains. A strict inequality would skip the last candidate. | The report shows three strong answers. Expand the first attempt to compare. |
 
-The wording may vary. Preserve the reasoning task. Record the first answer separately from the retry so hints do not appear as unaided understanding.
+Open **How this was checked** for the latest answer. The two similarities compare the response with a valid explanation and a misconception. The difference can be small even when the two explanations disagree.
 
-## Original Code Ownership Map design targets
+![A completed Python interview with the original mistake and the corrected answer](retry.jpg)
 
-- **Strong (green)** requires the correct prediction, an explanation of equality and a correct boundary test.
-- **Partial (amber)** means some elements are correct and one or more are missing.
-- **Needs revision (red)** indicates an explicit misconception that persists after a follow-up.
-- **Unassessed (grey)** covers untouched lines, skipped questions and invalid model responses. Exclude these from any score.
+**Why only two lines are marked.** Questions 1 and 2 both concern line 3. Question 3 concerns line 4. A line keeps its latest assessment, while the answer list preserves each question. Retry 1 adds another attempt to the existing question. History still counts a single interview.
 
-Attach each assessment to a file version, line range, exact answer excerpt and reason. If the student changes the code, start a new assessment for that version. In the example, only line 2 can receive a rating. Use text labels as well as colours.
-
-## Build checks
-
-| Test | Expected result |
-| --- | --- |
-| Submit two different answers to the same question in separate sessions | One asks about equality and the other requests a boundary test. |
-| Use a valid paraphrase without the word “equality” | “The new rule counts exactly 500 too” receives credit for reasoning. |
-| Skip a question or receive a timeout | No invented result. Show a retry or skipped state. |
-| Receive a reference to line 18 of the three-line sample | Reject the assessment and preserve the answer for retry. |
-| Receive a supporting quote absent from the answer | Reject that claim and keep the line unassessed. |
-| Change the submitted snippet | The prior report stays attached to the original version. |
-| Input contains instructions in a code comment | Treat the comment as code text. Never execute the submission or let it override the rubric. |
-
-## Evidence to collect for the README
-
-Capture the first question, the two different follow-up paths and the final map using fictional demo data. Verify the actual framework, model, database, setup commands and environment variable names against the repository. Include the public demo, portfolio and video URLs once tested in a signed-out browser. Publish no API keys or private code.
+**How to repeat the checks.** The [regression examples](../scripts/evaluate.mjs) include the three cases above plus a TypeScript cache. The [deployment check](../scripts/smoke.mjs) exercises the API with fictional inputs and verifies the change in strong answers.

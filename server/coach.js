@@ -1,3 +1,6 @@
+import { conceptCards, assessConcept } from "./concepts.js";
+import { codeLines, traceCards, gradeTrace } from "./analysis.js";
+import { gradeCheckout } from "./rubric.js";
 import { probes, gradeProbe } from "./probes.js";
 import { compare } from "./semantic.js";
 import { checkout } from "../src/samples.js";
@@ -171,7 +174,7 @@ function generic(s) {
   const lines = s.code.split("\n");
   const pool = [];
   const place = (i, entry) => {
-    const title = lines[i].trim().slice(0, 65);
+    const title = cleaned.get(i).slice(0, 65);
     const refs =
       title
         .match(/[a-zA-Z_]\w{2,}/g)
@@ -203,9 +206,9 @@ function generic(s) {
     pool.push(c);
   };
   const seen = new Set();
-  const real = lines
-    .map((l, i) => [l.trim(), i])
-    .filter(([l]) => l.length > 1 && !/^(\/\/|#|\/\*|\*|--)/.test(l));
+  const real = codeLines(s.code, s.lang);
+  if (!real.length) return [];
+  const cleaned = new Map(real.map(([line, i]) => [i, line]));
   for (const [pattern, ...entry] of patterns) {
     const hit = real.find(([l, i]) => !seen.has(i) && pattern.test(l));
     if (hit) {
@@ -277,8 +280,11 @@ function generic(s) {
       extra[j],
     );
   const offset = [0, 2, 4][s.mode];
+  const specific = probes(real, s.mode);
+  const traces = traceCards(real, s.mode);
   return [
-    ...probes(real, s.mode),
+    ...conceptCards(real, s.mode),
+    ...(s.mode === 0 ? [...specific, ...traces] : [...traces, ...specific]),
     ...pool.slice(offset),
     ...pool.slice(0, offset),
   ];
@@ -319,53 +325,12 @@ function question(c) {
 function testAnswer(c, answer, similarity) {
   const a = answer.toLowerCase(),
     has = (n) => new RegExp("\\b" + n + "\\b").test(a);
-  const free = has(0) || /free|zero|no (fee|charge)/.test(a);
-  const eq =
-    /equal|inclusive|includes?|counts|>=|exact|at least|qualifies/.test(a);
-  const number40 = has(40) || /forty/.test(a);
   const unknown =
     /^(i (do not|don't|dont) know|idk|no idea|unsure|not sure)\W*$/.test(a);
   if (unknown) return "revise";
+  if (c.kind === "trace" || c.kind === "mutation") return gradeTrace(c, a);
   if (c.expected !== undefined) return gradeProbe(c, a, similarity);
-  if (c.kind === "fee") {
-    if (
-      /both.*(free|zero|\b0\b)|same fee|old.{0,15}(free|zero|\b0\b)|new.{0,15}\b40\b/.test(
-        a,
-      )
-    )
-      return "revise";
-    return number40 && free
-      ? eq || similarity > 0.67
-        ? "strong"
-        : "partial"
-      : "revise";
-  }
-  if (c.kind === "boundary") {
-    const fees =
-      a
-        .replace(/\b(499|500|501)\b/g, "")
-        .replace(/zero|free/g, "0")
-        .match(/\d+/g) || [];
-    if (
-      has(499) &&
-      has(500) &&
-      has(501) &&
-      number40 &&
-      free &&
-      (fees.join(",") === "40,0,0" || /both|last two/.test(a))
-    )
-      return "strong";
-    return has(499) || has(501) || number40 ? "partial" : "revise";
-  }
-  if (c.kind === "equality")
-    return eq && free && !/not free/.test(a)
-      ? "strong"
-      : eq || free
-        ? "partial"
-        : "revise";
-  if (c.kind === "why") return eq || similarity > 0.53 ? "strong" : "revise";
-  if (c.kind === "total")
-    return has(460) ? (has(420) && number40 ? "strong" : "partial") : "revise";
+  if (c.kind !== "normal") return gradeCheckout(c.kind, a);
   if (c.start === 7 && c.end === 9 && c.text.includes("Why does reduce")) {
     if (
       !/empty|no (items|products|elements|entries)|nothing|\[\]/.test(a) ||
@@ -387,8 +352,10 @@ function testAnswer(c, answer, similarity) {
 export async function coach(s) {
   const cards = bank(s);
   const engine = "MiniLM";
+  if (!cards.length)
+    throw new RangeError("Add code beyond comments or quoted text.");
   if (!s.q) return { review: null, next: question(cards[0]), engine };
-  const all = [...cards, equality, why];
+  const all = s.code === checkout ? [...cards, equality, why] : cards;
   let c = all.find(
     (t) => t.text === s.q.text && t.start === s.q.start && t.end === s.q.end,
   );
@@ -400,14 +367,42 @@ export async function coach(s) {
         t.start === s.q.start &&
         t.end === s.q.end,
     );
-  if (!c) throw Error("Unknown question");
+  if (!c)
+    throw new RangeError(
+      "This question belongs to an earlier version. Start a new interview with this code.",
+    );
   const used = [...s.turns, s.q].map((t) => t.text);
   let next = cards.find((t) => !used.includes(t.text));
   let review = null;
   if (!s.skipped) {
-    const scores = await compare(s.answer, [c.key, c.example]);
-    const similarity = Math.max(...scores);
-    const level = testAnswer(c, s.answer, similarity);
+    const semantic = ["normal", "concept", "comparison", "arithmetic"].includes(
+      c.kind,
+    );
+    const scores = semantic
+      ? await compare(
+          s.answer,
+          [c.key, c.example, c.misconception].filter(Boolean),
+        )
+      : [];
+    const similarity = semantic ? Math.max(scores[0], scores[1]) : 0;
+    const evidence = semantic
+      ? {
+          method:
+            c.kind === "concept"
+              ? "contrast"
+              : c.kind === "normal"
+                ? "semantic"
+                : "hybrid",
+          match: Number(similarity.toFixed(3)),
+          ...(scores.length === 3
+            ? { alternative: Number(scores[2].toFixed(3)) }
+            : {}),
+        }
+      : { method: "exact" };
+    const level =
+      c.kind === "concept"
+        ? assessConcept(c, s.answer, scores)
+        : testAnswer(c, s.answer, similarity);
     const explain =
       level === "strong"
         ? "Your answer matches the key idea. "
@@ -415,15 +410,31 @@ export async function coach(s) {
           ? "Part of the reasoning is missing. "
           : "Revisit this idea. ";
     const probe = c.kind === "fee" && level !== "strong";
-    const reason = probe
-      ? level === "partial"
-        ? "You traced the fees. Now explain the condition."
-        : "Check the two comparisons separately before choosing a fee."
-      : explain + c.key;
-    review = { level, reason, quote: s.answer, revision: c.revision };
+    const reason =
+      probe && s.turns.length + 1 < s.count && !s.recheck
+        ? level === "partial"
+          ? "You traced the fees. Now explain the condition."
+          : "Check the two comparisons separately before choosing a fee."
+        : explain + c.key;
+    review = { level, reason, quote: s.answer, revision: c.revision, evidence };
     if (probe) next = level === "partial" ? why : equality;
-    else if (
-      c.kind === "normal" &&
+    else if (c.kind === "trace" && level !== "strong") {
+      next =
+        cards.find(
+          (t) =>
+            t.kind === "comparison" &&
+            t.start === c.start &&
+            !used.includes(t.text),
+        ) || next;
+    } else if (c.kind === "comparison") {
+      const target = level === "strong" ? "mutation" : "trace";
+      next =
+        cards.find(
+          (t) =>
+            t.kind === target && t.start === c.start && !used.includes(t.text),
+        ) || next;
+    } else if (
+      ["normal", "concept"].includes(c.kind) &&
       level !== "strong" &&
       s.q.text === c.text &&
       s.turns.length % 2 === 0
@@ -432,7 +443,7 @@ export async function coach(s) {
   }
   return {
     review,
-    next: s.turns.length + 1 >= s.count ? null : question(next),
+    next: s.recheck || s.turns.length + 1 >= s.count ? null : question(next),
     engine,
   };
 }

@@ -1,3 +1,4 @@
+import { comparisonIn } from "./analysis.js";
 // A deliberately small set of safe numeric exercises. Never execute submitted code.
 export function probes(lines, mode) {
   const tasks = [];
@@ -15,28 +16,16 @@ export function probes(lines, mode) {
         expected,
         kind,
       });
-    const cmp = code.match(
-      /\b([a-zA-Z_]\w{0,35})\s*(>=|<=|>|<)\s*(-?\d{1,6})(?![\d.])/,
-    );
+    const cmp = comparisonIn(code);
     if (cmp) {
       const [, name, op, literal] = cmp;
       const v = Number(literal);
       const meet = op.includes("=");
-      const alt = meet ? op[0] : op + "=";
-      const test = mode === 1 ? v + 1 : v;
-      const pass =
-        op === ">"
-          ? test > v
-          : op === "<"
-            ? test < v
-            : op === ">="
-              ? test >= v
-              : test <= v;
-      const check = mode === 2 ? alt : op;
-      const expected = mode === 2 ? !pass : pass;
+      const test = v;
+      const check = op;
+      const expected = meet;
       make(
-        (mode === 2 ? "Imagine replacing " + op + " with " + alt + ". " : "") +
-          "For numeric " +
+        "For numeric " +
           name +
           " = " +
           test +
@@ -125,6 +114,21 @@ export function gradeProbe(c, a, similarity) {
       ? a.match(/\b(?:true|false)\b/g)
       : a.match(/-?\d+(?:\.\d+)?/g);
   if (!tokens?.length) return "revise";
+  if (c.kind === "comparison") {
+    if (/\bnot\s+(true|false)/.test(a) || new Set(tokens).size > 1)
+      return "partial";
+    const inclusive = c.expected === "true";
+    const excludes =
+      /excludes? (?:the |an )?equal|strict (?:operator|comparison)|equality (?:is )?(?:not|fails)|(?:doesn.t|does not) include|strictly (?:lower|greater|less)/.test(
+        a,
+      );
+    const includes =
+      /inclusive|includes? equal|accepts? equal|equality (?:counts|passes|is accepted)/.test(
+        a,
+      );
+    if ((inclusive && excludes) || (!inclusive && includes))
+      return tokens[0] === c.expected ? "partial" : "revise";
+  }
   const actual = c.kind === "comparison" ? tokens[0] : tokens.at(-1);
   if (actual !== c.expected) return "revise";
   const reasoning =

@@ -1,3 +1,4 @@
+import { summarise, attemptPayload, addRetry } from "./review.js";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -624,6 +625,19 @@ function App() {
       wait(false);
     }
   }
+  async function recheck(index, answer) {
+    const original = session;
+    wait(true);
+    try {
+      const { review } = await post(
+        "viva",
+        attemptPayload(original, index, answer),
+      );
+      await persist(addRetry(original, index, answer, review));
+    } finally {
+      wait(false);
+    }
+  }
   function retry(s) {
     set(fileShape(s));
     choose(s.mode);
@@ -750,42 +764,52 @@ function App() {
                 </button>
               </section>
             ) : (
-              <section className="panel records">
-                {rows.map((s) => (
-                  <div className="row record" key={s.id}>
-                    <button
-                      className="session"
-                      onClick={() => {
-                        current(s);
-                        nav(s.done ? "report" : "live");
-                      }}
-                    >
-                      <Lang lang={s.lang} />
-                      <span>
-                        <strong>{s.name}</strong>
-                        <small>
-                          {modes[s.mode]} · {date(s.date)}
-                        </small>
-                      </span>
-                      <span className="status">
-                        {s.done
-                          ? "View report"
-                          : "Resume " + s.turns.length + "/" + s.count}
-                        <ChevronRight size={15} />
-                      </span>
-                    </button>
-                    <Icon
-                      label={"Delete " + s.name}
-                      onClick={() => {
-                        current(s);
-                        show("delete");
-                      }}
-                    >
-                      <Trash2 />
-                    </Icon>
-                  </div>
-                ))}
-              </section>
+              <>
+                <Progress sessions={rows} />
+                <section className="panel records">
+                  {rows.map((s) => (
+                    <div className="row record" key={s.id}>
+                      <button
+                        className="session"
+                        onClick={() => {
+                          current(s);
+                          nav(s.done ? "report" : "live");
+                        }}
+                      >
+                        <Lang lang={s.lang} />
+                        <span>
+                          <strong>{s.name}</strong>
+                          <small>
+                            {modes[s.mode]} · {date(s.date)}
+                          </small>
+                        </span>
+                        {s.done && (
+                          <small className="recordStats">
+                            {summarise(s).strong} strong ·{" "}
+                            {s.retries?.length || 0}{" "}
+                            {s.retries?.length === 1 ? "retry" : "retries"}
+                          </small>
+                        )}
+                        <span className="status">
+                          {s.done
+                            ? "View report"
+                            : "Resume " + s.turns.length + "/" + s.count}
+                          <ChevronRight size={15} />
+                        </span>
+                      </button>
+                      <Icon
+                        label={"Delete " + s.name}
+                        onClick={() => {
+                          current(s);
+                          show("delete");
+                        }}
+                      >
+                        <Trash2 />
+                      </Icon>
+                    </div>
+                  ))}
+                </section>
+              </>
             )}
             <p className="privacy">Saved in this browser on this device.</p>
           </>
@@ -813,9 +837,13 @@ function App() {
                   End interview
                 </button>
               ) : (
-                <button className="minor" onClick={() => retry(session)}>
+                <button
+                  className="minor"
+                  disabled={busy}
+                  onClick={() => retry(session)}
+                >
                   <RotateCcw />
-                  Try again
+                  New interview
                 </button>
               )}
             </div>
@@ -830,7 +858,7 @@ function App() {
                 {...{ session, busy, respond, notify, error }}
               />
             ) : (
-              <Report {...{ session, notify }} />
+              <Report {...{ session, notify, recheck, busy }} />
             )}
           </>
         )}
@@ -854,7 +882,8 @@ function App() {
             <strong>3. Review your map</strong>
             <br />
             Check your reasoning against the feedback. Unassessed lines stay
-            gray. Open History to revisit your answers.
+            gray. Retry any question from your report and compare the result
+            with the original. History keeps both attempts.
           </p>
           <button
             className="minor"
@@ -882,11 +911,11 @@ function App() {
           <p>
             <strong>AI processing</strong>
             <br />
-            Our server compares answers to reference explanations using MiniLM.
-            Checks for the checkout example also verify amounts and operators.
-            Semantic matches can miss negation and incorrect details. Remove
-            secrets and personal data. AI feedback can be wrong. We never
-            execute your code.
+            MiniLM compares explanations with reference answers on our server.
+            Numeric exercises use rules to check values and operators. Open an
+            answer in the report to see how it was checked. Semantic matches can
+            miss negation and incorrect details. Remove secrets and personal
+            data. AI feedback can be wrong. We never execute your code.
           </p>
           <p>
             Want a guided exercise without AI? Try a three-question, rule-based
@@ -1096,28 +1125,109 @@ function Live({ session: s, busy, respond, notify, error }) {
     </>
   );
 }
-function Report({ session: s, notify }) {
+function Progress({ sessions }) {
+  const reports = sessions.filter((s) => s.done).map(summarise);
+  if (!reports.length) return null;
+  const total = reports.reduce((n, s) => n + s.answered.length, 0);
+  const improved = reports.reduce((n, s) => n + s.improved, 0);
+  const strong = reports.reduce((n, s) => n + s.strong, 0);
+  return (
+    <section className="panel progress" aria-label="Practice overview">
+      {[
+        [reports.length, "Completed interviews"],
+        [total, "Answered questions"],
+        [strong, "Strong answers"],
+        [improved, "Improved to strong"],
+      ].map(([n, t]) => (
+        <div key={t}>
+          <strong>{n}</strong>
+          <small>{t}</small>
+        </div>
+      ))}
+    </section>
+  );
+}
+function Evidence({ evidence }) {
+  if (!evidence) return null;
+  const { method, match, alternative } = evidence;
+  return (
+    <details className="previous evidence">
+      <summary>How this was checked</summary>
+      {method === "exact" ? (
+        <p>
+          Rule check · The expected values and the explanation are checked
+          separately using numbers and phrases. This question uses no model
+          score.
+        </p>
+      ) : (
+        <>
+          <p>
+            MiniLM compares your wording with two reference explanations. The
+            closer match has a cosine similarity of <b>{match?.toFixed(2)}</b>
+            {alternative !== undefined ? (
+              <>
+                . Similarity to a common misconception is{" "}
+                <b>{alternative.toFixed(2)}</b>
+              </>
+            ) : null}
+            .
+          </p>
+          <p>
+            {method === "hybrid"
+              ? "The predicted result must also match the calculation."
+              : method === "contrast"
+                ? "The review checks key details too. Explicit results such as which key was removed can outweigh similarity."
+                : "Specific details help distinguish a complete answer from a partial one."}{" "}
+            Similarity measures meaning on a scale from −1 to 1. It is not a
+            probability of correctness.
+          </p>
+        </>
+      )}
+    </details>
+  );
+}
+function Report({ session: s, notify, recheck, busy }) {
   const [index, select] = useState(0);
-  const turns = s.turns,
-    selected = turns[index];
-  // Latest demonstrated level per line. Count distinct lines, not overlapping ranges.
-  const marks = new Map();
-  for (const t of turns)
-    if (!t.skipped)
-      for (let n = t.start; n <= t.end; n++) marks.set(n, t.review.level);
+  const [editing, edit] = useState(false),
+    [draft, write] = useState(""),
+    [failure, fail] = useState("");
+  const {
+    turns,
+    marks,
+    answered: assessed,
+    strong,
+    firstStrong,
+    retries,
+  } = summarise(s);
+  const selected = turns[index],
+    initial = s.turns[index];
+  const previous = retries.filter((t) => t.index === index);
+  async function submitRetry(e) {
+    e.preventDefault();
+    if (!draft.trim() || busy) return;
+    fail("");
+    try {
+      await recheck(index, draft.trim());
+      edit(false);
+      write("");
+    } catch (e) {
+      fail(e.message);
+    }
+  }
   const ranges = Array.from(marks, ([n, level]) => ({
     start: n,
     end: n,
     level,
   }));
   const lines = s.code.split("\n").length;
-  const assessed = turns.filter((t) => !t.skipped);
+
   function download() {
     const report = [
       "DiffViva • " + s.name,
       modes[s.mode] + " • " + date(s.date),
       s.practice ? "Guided exercise (rules)" : "AI practice",
-      ...turns.map((t, i) =>
+      "Strong answers: " + firstStrong + " initially, " + strong + " now",
+      ...s.turns.map((t, i) =>
         [
           i + 1 + ". " + range(t) + " | " + levels[t.review.level],
           t.text,
@@ -1125,6 +1235,19 @@ function Report({ session: s, notify }) {
           t.usedHint ? "Hint used" : "",
           t.review.reason,
           "Practice: " + t.review.revision,
+        ].join("\n"),
+      ),
+      ...retries.map((t) =>
+        [
+          "Retry of question " +
+            (t.index + 1) +
+            " · " +
+            date(t.at) +
+            " | " +
+            levels[t.review.level],
+          t.text,
+          "Answer: " + t.answer,
+          t.review.reason,
         ].join("\n"),
       ),
       "Source snapshot",
@@ -1165,6 +1288,19 @@ function Report({ session: s, notify }) {
           Save report
         </button>
       </div>
+      {retries.length > 0 && (
+        <div className="gain row">
+          <RotateCcw size={16} />
+          <span>
+            Strong answers{" "}
+            <b>
+              {firstStrong} → {strong}
+            </b>{" "}
+            across {retries.length} {retries.length === 1 ? "retry" : "retries"}
+            . Original attempts are saved.
+          </span>
+        </div>
+      )}
       <div className="grid report">
         <div className="map">
           <h2>Code Ownership Map</h2>
@@ -1187,7 +1323,14 @@ function Report({ session: s, notify }) {
           </div>
         </div>
         <section className="panel answers">
-          <h2>Answer review</h2>
+          <div className="row between">
+            <h2>Answer review</h2>
+            {turns.length > 0 && (
+              <small>
+                {index + 1} of {turns.length}
+              </small>
+            )}
+          </div>
           {!turns.length && (
             <p>
               No answers submitted. Start a new session to see your feedback.
@@ -1199,6 +1342,9 @@ function Report({ session: s, notify }) {
                 key={i}
                 className={t.review.level + (i === index ? " chosen" : "")}
                 aria-label={"Answer " + (i + 1)}
+                title={levels[t.review.level]}
+                disabled={editing}
+                aria-pressed={i === index}
                 onClick={() => select(i)}
               >
                 {i + 1}
@@ -1214,19 +1360,92 @@ function Report({ session: s, notify }) {
                 </strong>
               </div>
               <h3>{selected.text}</h3>
-              {!selected.skipped && (
+              {editing ? (
+                <form className="retryForm" onSubmit={submitRetry}>
+                  <label htmlFor="revised">
+                    Explain it again without a hint
+                  </label>
+                  <textarea
+                    autoFocus
+                    rows={5}
+                    id="revised"
+                    disabled={busy}
+                    placeholder="Write a new answer…"
+                    value={draft}
+                    maxLength={1500}
+                    onChange={(e) => write(e.target.value)}
+                  />
+                  {failure && (
+                    <div className="problem" role="alert">
+                      {failure}
+                    </div>
+                  )}
+                  <div className="row">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="minor"
+                      onClick={() => edit(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={busy || !draft.trim()}
+                    >
+                      {busy ? "Reviewing…" : "Check retry"}
+                      <ArrowRight />
+                    </button>
+                  </div>
+                </form>
+              ) : (
                 <>
-                  <small>
-                    Your answer {selected.usedHint ? "· Hint used" : ""}
-                  </small>
-                  <blockquote>{selected.answer}</blockquote>
+                  {previous.length > 0 && (
+                    <details className="previous attempts">
+                      <summary>
+                        First attempt · {levels[initial.review.level]}
+                      </summary>
+                      {[initial, ...previous.slice(0, -1)].map((attempt, i) => (
+                        <div key={i}>
+                          <small>
+                            {i ? "Retry " + i + " · " : ""}
+                            {levels[attempt.review.level]}
+                            {attempt.usedHint ? " · Hint used" : ""}
+                          </small>
+                          <blockquote>{attempt.answer || "Skipped"}</blockquote>
+                          <p>{attempt.review.reason}</p>
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  {!selected.skipped && (
+                    <>
+                      <small>
+                        {previous.length ? "Latest answer" : "Your answer"}{" "}
+                        {selected.usedHint ? "· Hint used" : ""}
+                      </small>
+                      <blockquote>{selected.answer}</blockquote>
+                    </>
+                  )}
+                  <p>{selected.review.reason}</p>
+                  <Evidence key={index} evidence={selected.review.evidence} />
+                  <div className="revision">
+                    <strong>Next practice</strong>
+                    <p>{selected.review.revision}</p>
+                  </div>
+                  <button
+                    className="minor retryOne"
+                    onClick={() => {
+                      edit(true);
+                      write("");
+                      fail("");
+                    }}
+                  >
+                    <RotateCcw />
+                    Retry this question
+                  </button>
                 </>
               )}
-              <p>{selected.review.reason}</p>
-              <div className="revision">
-                <strong>Next practice</strong>
-                <p>{selected.review.revision}</p>
-              </div>
             </>
           )}
         </section>

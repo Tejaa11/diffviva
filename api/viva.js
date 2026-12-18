@@ -15,6 +15,10 @@ export default async function handler(req, res) {
     const scored = await coach(s);
     send(res, 200, { ...validate(scored, s), engine: scored.engine });
   } catch (e) {
+    if (e instanceof RangeError && e.message.startsWith("Add code"))
+      return send(res, 422, { error: e.message });
+    if (e instanceof RangeError && e.message.startsWith("This question"))
+      return send(res, 409, { error: e.message });
     console.error("Interview error", e.name, String(e.message).slice(0, 120));
     send(res, 503, {
       error:
