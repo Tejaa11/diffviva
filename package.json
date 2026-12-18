@@ -1,0 +1,40 @@
+{
+  "name": "diffviva",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/lang-go": "^6.0.1",
+    "@codemirror/lang-java": "^6.0.3",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-php": "^6.0.2",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-rust": "^6.0.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@electric-sql/pglite": "^0.6.3",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@huggingface/tokenizers": "^0.2.0",
+    "@lezer/highlight": "^1.2.5",
+    "@uiw/react-codemirror": "^4.25.14",
+    "@vercel/oidc": "^3.8.10",
+    "lucide-react": "^1.73.0",
+    "onnxruntime-web": "^1.22.0",
+    "parse-diff": "^0.14.0",
+    "prettier": "^3.10.3",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "vite": "^8.4.4",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,8 @@
+docs
+tests
+README.md
+.git
+node_modules
+dist
+.env*
+mobile-test.html
